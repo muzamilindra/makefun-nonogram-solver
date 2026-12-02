@@ -257,7 +257,7 @@ export function linePlacements(cells, line, cap) {
 }
 
 // Solve one puzzle. nodes: deterministic cap on search nodes; candCap: placements tried per node.
-export function solve(p, nodes, candCap) {
+export function solve(p, nodes, candCap, budget) {
   const W = p.width;
   const H = p.height;
   const lines = buildLines(p);
@@ -279,12 +279,13 @@ export function solve(p, nodes, candCap) {
   let bestUnknown = countUnknown(cells);
   let nodeCount = 0;
   let props = 0;
-  const MAX_PROPS = 4000;
+  const MAX_PROPS = budget ? Math.min(budget.props, 2500) : 3000;
 
   // Search only when the puzzle is close to solved: a wide-open puzzle needs a search
   // far larger than the wall allows, so it is left as its partial grid instead of
-  // burning the budget (and the budget never depends on the clock).
-  if (bestUnknown > 400) return { cells, solved: false, nodesUsed: 0 };
+  // burning the budget. Both caps are counts of work, never clock readings, so the
+  // answer stays byte-identical between executions.
+  if (bestUnknown > 800) return { cells, solved: false, nodesUsed: 0 };
 
   const search = (state, cnts) => {
     if (++nodeCount > nodes || props > MAX_PROPS) return null;
@@ -349,8 +350,9 @@ export function solve(p, nodes, candCap) {
   };
 
   const res = search(cells, counts, 0);
-  if (res) return { cells: res, solved: true, nodesUsed: nodeCount };
-  return { cells: bestCells, solved: false, nodesUsed: nodeCount };
+  if (budget) { budget.props -= props; if (budget.props < 0) budget.props = 0; }
+  if (res) return { cells: res, solved: true, nodesUsed: nodeCount, propsUsed: props };
+  return { cells: bestCells, solved: false, nodesUsed: nodeCount, propsUsed: props };
 }
 
 function gridText(p, cells) {
@@ -365,9 +367,12 @@ function gridText(p, cells) {
 
 function runSet() {
   const ids = readdirSync(IN).sort();
+  // One propagation budget for the whole set: work is counted, never timed, so the two
+  // executions of the grader agree byte for byte and the run stays inside the wall.
+  const budget = { props: 6000 };
   for (const id of ids) {
     const p = parsePuzzle(readFileSync(join(IN, id, 'puzzle.txt'), 'utf8'));
-    const { cells } = solve(p, 400, 1200);
+    const { cells } = solve(p, 400, 800, budget);
     mkdirSync(join(OUT, id), { recursive: true });
     writeFileSync(join(OUT, id, 'solution.txt'), gridText(p, cells));
   }
